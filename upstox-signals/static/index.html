@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Stock Signal Monitor</title>
+  <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #0f1218; color: #e5e7eb; font-family: system-ui, -apple-system, sans-serif; font-size: 13px; }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; border-bottom: 1px solid #1f2530; background: #141821; }
+    .brand { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .badge.mock { background: #3b2f10; color: #fbbf24; }
+    .badge.live { background: #0f3a25; color: #4ade80; }
+    .tabs { display: flex; gap: 6px; padding: 8px 16px; border-bottom: 1px solid #1f2530; flex-wrap: wrap; align-items: center; }
+    .grp-label { color: #6b7280; font-size: 11px; text-transform: uppercase; margin: 0 4px 0 10px; }
+    .tab { background: #1a202c; color: #cbd5e1; border: 1px solid #283040; padding: 5px 12px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+    .tab.active { background: #2563eb; border-color: #3b82f6; color: #fff; }
+    .grid { display: grid; grid-template-columns: 1fr 330px; gap: 12px; padding: 12px 16px; }
+    .card { background: #141821; border: 1px solid #1f2530; border-radius: 8px; padding: 12px; }
+    #chart { height: 420px; width: 100%; }
+    .top-stats { display: flex; flex-wrap: wrap; gap: 18px; margin-bottom: 10px; align-items: baseline; }
+    .price-big { font-size: 24px; font-weight: 700; }
+    .pos { color: #4ade80; } .neg { color: #f87171; } .mut { color: #94a3b8; }
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+    .kpi { background: #0f1218; border: 1px solid #1f2530; border-radius: 6px; padding: 8px; }
+    .kpi .lbl { font-size: 11px; color: #6b7280; }
+    .kpi .val { font-size: 14px; font-weight: 600; margin-top: 2px; }
+    .sig-box { padding: 10px; border-radius: 6px; margin-bottom: 10px; border: 1px solid #283040; }
+    .sig-long { background: #0d2b1d; border-color: #16a34a; }
+    .sig-short { background: #2d1216; border-color: #dc2626; }
+    .sig-neu { background: #1a202c; }
+    .obi-bar { height: 8px; background: #ef4444; border-radius: 999px; overflow: hidden; margin: 6px 0; }
+    .obi-fill { height: 100%; background: #22c55e; width: 50%; transition: width .2s; }
+    .alerts { max-height: 210px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+    .alert-item { background: #0f1218; border: 1px solid #1f2530; border-radius: 6px; padding: 6px 8px; font-size: 12px; }
+    .calc-row { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
+    input, select { background: #0f1218; color: #e5e7eb; border: 1px solid #283040; border-radius: 4px; padding: 4px 6px; width: 100%; font-size: 12px; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } .kpis { grid-template-columns: repeat(2, 1fr); } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      Signal Monitor
+      <span id="modeBadge" class="badge mock">MOCK</span>
+      <span id="wsDot" class="mut">connecting...</span>
+    </div>
+    <div>NIFTY 50: <strong id="niftyVal">—</strong></div>
+  </header>
+
+  <div class="tabs" id="tabs"></div>
+
+  <div class="grid">
+    <div>
+      <div class="card">
+        <div class="top-stats">
+          <strong id="symTitle" style="font-size:18px;">—</strong>
+          <span class="price-big" id="ltpVal">—</span>
+          <span id="chgVal">—</span>
+          <span class="mut" id="bseGap"></span>
+          <span class="mut" id="sprdVal"></span>
+        </div>
+        <div id="chart"></div>
+        <div class="kpis">
+          <div class="kpi"><div class="lbl">VWAP / Dist</div><div class="val" id="kVwap">—</div></div>
+          <div class="kpi"><div class="lbl">RVOL (20-bar)</div><div class="val" id="kRvol">—</div></div>
+          <div class="kpi"><div class="lbl">RS vs Nifty</div><div class="val" id="kRs">—</div></div>
+          <div class="kpi"><div class="lbl">S1 / P / R1</div><div class="val" id="kPiv">—</div></div>
+          <div class="kpi"><div class="lbl">1m / 5m / 15m</div><div class="val" id="kRet">—</div></div>
+          <div class="kpi"><div class="lbl">Best Bid / Ask</div><div class="val" id="kBA">—</div></div>
+          <div class="kpi"><div class="lbl">TBQ / TSQ</div><div class="val" id="kQty">—</div></div>
+          <div class="kpi"><div class="lbl">Upper Wick</div><div class="val" id="kWick">—</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex; flex-direction:column; gap:12px;">
+      <div class="card">
+        <div id="sigBox" class="sig-box sig-neu">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong id="sigLbl">NEUTRAL</strong>
+            <span id="sigScore" class="mut">score 0</span>
+          </div>
+          <div id="sigReasons" class="mut" style="margin-top:4px; line-height:1.4;">—</div>
+        </div>
+        <div style="font-size:11px; color:#94a3b8; display:flex; justify-content:space-between;">
+          <span>Order-Book Imbalance (5-depth)</span>
+          <strong id="obiTxt">0.00</strong>
+        </div>
+        <div class="obi-bar"><div id="obiFill" class="obi-fill"></div></div>
+      </div>
+
+      <div class="card">
+        <strong style="font-size:12px;">Quick Charge & Breakeven (Zerodha)</strong>
+        <div class="calc-row">
+          <input id="cBudget" type="number" value="15000" placeholder="Budget ₹">
+          <select id="cType">
+            <option value="DELIVERY">Delivery (CNC)</option>
+            <option value="INTRADAY">Intraday (MIS)</option>
+          </select>
+        </div>
+        <div id="cOut" class="mut" style="margin-top:6px; line-height:1.5;">—</div>
+      </div>
+
+      <div class="card">
+        <strong style="font-size:12px;">Recent Signal Alerts</strong>
+        <div id="alerts" class="alerts"><div class="mut">No alerts triggered yet.</div></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const state = { symbols: {}, active: null, nifty: { ltp: 0, day_pct: 0 }, alerts: [] };
+    const chartEl = document.getElementById('chart');
+    const chart = LightweightCharts.createChart(chartEl, {
+      autoSize: true,
+      layout: { background: { color: '#141821' }, textColor: '#94a3b8' },
+      grid: { vertLines: { color: '#1c222e' }, horzLines: { color: '#1c222e' } },
+      timeScale: { timeVisible: true, secondsVisible: false, borderColor: '#262b36' },
+      rightPriceScale: { borderColor: '#262b36' },
+    });
+    const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
+      upColor: '#22c55e', downColor: '#ef4444', borderVisible: false,
+      wickUpColor: '#22c55e', wickDownColor: '#ef4444',
+    });
+    const vwapSeries = chart.addSeries(LightweightCharts.LineSeries, {
+      color: '#f59e0b', lineWidth: 2, priceLineVisible: false, title: 'VWAP',
+    });
+    const volSeries = chart.addSeries(LightweightCharts.HistogramSeries, {
+      priceFormat: { type: 'volume' }, priceScaleId: 'vol',
+    });
+    chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.78, bottom: 0 } });
+
+    let pivLines = [];
+    function clearPivLines() { pivLines.forEach(l => candleSeries.removePriceLine(l)); pivLines = []; }
+    function drawPivLines(piv) {
+      clearPivLines();
+      if (!piv) return;
+      [['R1', piv.r1, '#f87171'], ['P', piv.p, '#60a5fa'], ['S1', piv.s1, '#4ade80']].forEach(([title, price, color]) => {
+        if (price > 0) pivLines.push(candleSeries.createPriceLine({ price, color, lineWidth: 1, lineStyle: 2, title }));
+      });
+    }
+
+    function renderTabs() {
+      const box = document.getElementById('tabs');
+      box.innerHTML = '';
+      ['IPO', 'LIQUID'].forEach(grp => {
+        const lbl = document.createElement('span');
+        lbl.className = 'grp-label';
+        lbl.textContent = grp === 'IPO' ? 'IPO Monitor' : 'Liquid NSE';
+        box.appendChild(lbl);
+        Object.keys(state.symbols).filter(s => state.symbols[s].features.group === grp).forEach(sym => {
+          const btn = document.createElement('button');
+          btn.className = 'tab' + (state.active === sym ? ' active' : '');
+          btn.textContent = sym;
+          btn.onclick = () => selectSymbol(sym);
+          box.appendChild(btn);
+        });
+      });
+    }
+
+    function selectSymbol(sym) {
+      state.active = sym;
+      renderTabs();
+      const s = state.symbols[sym];
+      if (!s) return;
+      candleSeries.setData(s.bars.map(b => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close })));
+      vwapSeries.setData(s.bars.map(b => ({ time: b.time, value: b.vwap })));
+      volSeries.setData(s.bars.map(b => ({
+        time: b.time, value: b.volume,
+        color: b.close >= b.open ? 'rgba(34,197,94,0.35)' : 'rgba(239,68,68,0.35)',
+      })));
+      drawPivLines(s.features.pivots);
+      chart.timeScale().fitContent();
+      updatePanel();
+    }
+
+    function updateCalc(ltp) {
+      const budget = Math.max(0, Number(document.getElementById('cBudget').value) || 0);
+      const mode = document.getElementById('cType').value;
+      const qty = ltp > 0 ? Math.floor(budget / ltp) : 0;
+      const val = qty * ltp;
+      let charges = 0;
+      if (qty > 0) {
+        if (mode === 'DELIVERY') {
+          const stt = Math.round(val * 0.001);
+          const txn = val * 0.0000307;
+          const sebi = val * 0.000001;
+          charges = stt + txn + sebi + 0.18 * (txn + sebi) + 15.34;
+        } else {
+          const leg = Math.min(20, val * 0.0003);
+          const txn = val * 2 * 0.0000307;
+          const sebi = val * 2 * 0.000001;
+          const stt = Math.round(val * 0.00025);
+          const stamp = Math.round(val * 0.00003);
+          charges = leg * 2 + txn + sebi + stt + stamp + 0.18 * (leg * 2 + txn + sebi);
+        }
+      }
+      const be = qty > 0 ? ltp + charges / qty : 0;
+      document.getElementById('cOut').textContent = qty > 0
+        ? `Qty: ${qty} (₹${val.toFixed(0)}) · Est. charges: ~₹${charges.toFixed(2)} · Breakeven: ₹${be.toFixed(2)}`
+        : 'Enter a budget ≥ LTP';
+    }
+
+    function updatePanel() {
+      const n = state.nifty;
+      const nEl = document.getElementById('niftyVal');
+      nEl.textContent = `${n.ltp.toFixed(2)} (${n.day_pct >= 0 ? '+' : ''}${n.day_pct.toFixed(2)}%)`;
+      nEl.className = n.day_pct >= 0 ? 'pos' : 'neg';
+
+      const s = state.symbols[state.active];
+      if (!s) return;
+      const f = s.features, sig = s.signal;
+      document.getElementById('symTitle').textContent = f.symbol;
+      document.getElementById('ltpVal').textContent = `₹${f.ltp.toFixed(2)}`;
+      const cEl = document.getElementById('chgVal');
+      cEl.textContent = `${f.day_pct >= 0 ? '+' : ''}${f.day_pct.toFixed(2)}%`;
+      cEl.className = f.day_pct >= 0 ? 'pos' : 'neg';
+      document.getElementById('bseGap').textContent = f.nse_bse_gap !== null ? `BSE ₹${f.bse_ltp.toFixed(2)} (gap ${f.nse_bse_gap >= 0 ? '+' : ''}${f.nse_bse_gap.toFixed(2)})` : '';
+      document.getElementById('sprdVal').textContent = `Spread ₹${f.spread.toFixed(2)} (${f.spread_pct.toFixed(2)}%)`;
+
+      document.getElementById('kVwap').textContent = `₹${f.vwap.toFixed(2)} (${f.dist_vwap_pct >= 0 ? '+' : ''}${f.dist_vwap_pct}%)`;
+      document.getElementById('kRvol').textContent = `${f.rvol.toFixed(2)}x`;
+      document.getElementById('kRs').textContent = `${f.rs_nifty >= 0 ? '+' : ''}${f.rs_nifty}%`;
+      document.getElementById('kPiv').textContent = `${f.pivots.s1} / ${f.pivots.p} / ${f.pivots.r1}`;
+      document.getElementById('kRet').textContent = `${f.ret_1m}% / ${f.ret_5m}% / ${f.ret_15m}%`;
+      document.getElementById('kBA').textContent = `${f.best_bid} / ${f.best_ask}`;
+      document.getElementById('kQty').textContent = `${(f.tbq/1000).toFixed(0)}k / ${(f.tsq/1000).toFixed(0)}k`;
+      document.getElementById('kWick').textContent = `${(f.wick_top * 100).toFixed(0)}%`;
+
+      document.getElementById('obiTxt').textContent = `${f.obi >= 0 ? '+' : ''}${f.obi.toFixed(2)}`;
+      document.getElementById('obiFill').style.width = `${((f.obi + 1) / 2) * 100}%`;
+
+      const sb = document.getElementById('sigBox');
+      sb.className = 'sig-box ' + (sig.label.includes('LONG') ? 'sig-long' : sig.label.includes('SHORT') ? 'sig-short' : 'sig-neu');
+      document.getElementById('sigLbl').textContent = sig.label;
+      document.getElementById('sigScore').textContent = `score ${sig.score >= 0 ? '+' : ''}${sig.score}`;
+      document.getElementById('sigReasons').textContent = (sig.reasons || []).join(' · ');
+
+      updateCalc(f.ltp);
+    }
+
+    function renderAlerts() {
+      const box = document.getElementById('alerts');
+      if (!state.alerts.length) return;
+      box.innerHTML = state.alerts.slice(0, 20).map(a => {
+        const cls = a.label.includes('LONG') ? 'pos' : 'neg';
+        const t = new Date(a.ts * 1000).toLocaleTimeString('en-IN', { hour12: false });
+        return `<div class="alert-item"><strong class="${cls}">${a.label}</strong> · ${a.symbol} @ ₹${a.ltp.toFixed(2)} <span class="mut">${t}</span><div class="mut">${a.reasons.join(' · ')}</div></div>`;
+      }).join('');
+    }
+
+    document.getElementById('cBudget').oninput = () => updatePanel();
+    document.getElementById('cType').onchange = () => updatePanel();
+
+    async function boot() {
+      const snap = await (await fetch('/api/snapshot')).json();
+      const mb = document.getElementById('modeBadge');
+      mb.textContent = snap.mode;
+      mb.className = 'badge ' + snap.mode.toLowerCase();
+      state.nifty = snap.nifty;
+      state.symbols = snap.symbols;
+      state.alerts = snap.alerts || [];
+      renderAlerts();
+      const first = Object.keys(state.symbols)[0];
+      selectSymbol(first);
+
+      const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+      const ws = new WebSocket(wsUrl);
+      ws.onopen = () => document.getElementById('wsDot').textContent = 'connected';
+      ws.onclose = () => document.getElementById('wsDot').textContent = 'disconnected';
+      ws.onmessage = (e) => {
+        const pkt = JSON.parse(e.data);
+        if (pkt.type === 'index') {
+          state.nifty = { ltp: pkt.ltp, day_pct: pkt.day_pct };
+          updatePanel();
+          return;
+        }
+        const s = state.symbols[pkt.symbol];
+        if (!s) return;
+        s.features = pkt.features;
+        s.signal = pkt.signal;
+        if (pkt.bar) {
+          const last = s.bars[s.bars.length - 1];
+          if (last && last.time === pkt.bar.time) s.bars[s.bars.length - 1] = pkt.bar;
+          else s.bars.push(pkt.bar);
+        }
+        if (pkt.emitted) {
+          state.alerts.unshift(pkt.signal);
+          state.alerts = state.alerts.slice(0, 40);
+          renderAlerts();
+        }
+        if (pkt.symbol === state.active) {
+          if (pkt.bar) {
+            candleSeries.update({ time: pkt.bar.time, open: pkt.bar.open, high: pkt.bar.high, low: pkt.bar.low, close: pkt.bar.close });
+            vwapSeries.update({ time: pkt.bar.time, value: pkt.bar.vwap });
+            volSeries.update({
+              time: pkt.bar.time, value: pkt.bar.volume,
+              color: pkt.bar.close >= pkt.bar.open ? 'rgba(34,197,94,0.35)' : 'rgba(239,68,68,0.35)',
+            });
+          }
+          updatePanel();
+        }
+      };
+    }
+    boot();
+  </script>
+</body>
+</html>

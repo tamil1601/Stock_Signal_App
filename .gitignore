@@ -1,0 +1,20 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python environments & cache
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Market data, SQLite DBs & large model artifacts
+data/
+*.db
+*.sqlite3
+*.parquet
+models/
+
+# Editor settings
+.vscode/

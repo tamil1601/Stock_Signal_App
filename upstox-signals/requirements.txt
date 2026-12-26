@@ -1,0 +1,11 @@
+upstox-python-sdk
+requests
+pandas
+pyarrow
+python-dotenv
+fastapi
+uvicorn[standard]
+websockets
+yfinance
+lightgbm
+scikit-learn
